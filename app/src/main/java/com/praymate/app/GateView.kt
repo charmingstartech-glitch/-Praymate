@@ -21,7 +21,7 @@ class GateView(
 
     private val handler = Handler(Looper.getMainLooper())
     private var seconds = 8
-    private val amen: Button
+   private lateinit var amen: Button
     private val appName: String = Store.SOCIAL[pkg] ?: "this app"
 
     private val countdown = object : Runnable {
