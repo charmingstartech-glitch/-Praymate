@@ -14,6 +14,7 @@ object Store {
         "com.snapchat.android" to "Snapchat",
         "com.google.android.youtube" to "YouTube",
         "com.whatsapp" to "WhatsApp",
+       "com.whatsapp.w4b" to "WhatsApp Business",
         "com.reddit.frontpage" to "Reddit",
         "org.telegram.messenger" to "Telegram",
         "com.pinterest" to "Pinterest",
