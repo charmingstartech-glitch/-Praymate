@@ -59,6 +59,14 @@ class GuardService : Service() {
         } else {
             startForeground(1, n)
         }
+        val app = applicationContext
+        Thread {
+            try {
+                Bible.preload(app, Store.translation(app))
+            } catch (e: Exception) {
+                // the prayer screen loads it on demand instead
+            }
+        }.start()
         handler.post(tick)
     }
 
@@ -97,6 +105,7 @@ class GuardService : Service() {
         if (fg != null &&
             fg in Store.guarded(this) &&
             !Store.hasPass(this, fg) &&
+            Store.inGuardWindow(this) &&
             Settings.canDrawOverlays(this)
         ) {
             showOverlay(fg)

@@ -20,8 +20,8 @@ class GateView(
 ) : FrameLayout(ctx) {
 
     private val handler = Handler(Looper.getMainLooper())
-    private var seconds = 8
-   private lateinit var amen: Button
+    private var seconds = Store.holdSeconds(ctx)
+    private lateinit var amen: Button
     private val appName: String = Store.SOCIAL[pkg] ?: "this app"
 
     private val countdown = object : Runnable {
@@ -43,7 +43,7 @@ class GateView(
         isFocusable = true
         isFocusableInTouchMode = true
 
-        val v = Verses.random()
+        val v = Verses.next(ctx)
         val col = LinearLayout(ctx)
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_VERTICAL
@@ -58,7 +58,7 @@ class GateView(
         col.addView(Ui.text(ctx, v.prayer, 17f, Ui.TEXT, false, 4))
 
         amen = Ui.button(ctx, "Amen", true) {
-            Store.markRead(ctx)
+            Store.recordPrayer(ctx)
             onAmen()
         }
         amen.isEnabled = false
@@ -66,7 +66,10 @@ class GateView(
         val lp = amen.layoutParams as LinearLayout.LayoutParams
         lp.topMargin = Ui.dp(ctx, 32)
         col.addView(amen)
-        col.addView(Ui.button(ctx, "Not now — take me home", false) { onHome() })
+        col.addView(Ui.button(ctx, "Not now — take me home", false) {
+            Store.recordResisted(ctx)
+            onHome()
+        })
 
         val sv = ScrollView(ctx)
         sv.isFillViewport = true
@@ -77,7 +80,7 @@ class GateView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         requestFocus()
-        seconds = 8
+        seconds = Store.holdSeconds(context)
         handler.post(countdown)
     }
 

@@ -15,9 +15,6 @@ import android.provider.Settings
 import android.view.View
 import android.widget.CheckBox
 import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
 
@@ -31,8 +28,11 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        setContentView(buildUi())
-        if (Store.guardOn(this) && hasOverlay() && hasUsage()) startGuard()
+        Ui.withBible(this) {
+            setContentView(buildUi())
+            if (Store.guardOn(this) && hasOverlay() && hasUsage()) startGuard()
+            Reminders.schedule(this)
+        }
     }
 
     private fun hasOverlay(): Boolean = Settings.canDrawOverlays(this)
@@ -54,12 +54,14 @@ class MainActivity : Activity() {
         stopService(Intent(this, GuardService::class.java))
     }
 
+    private fun open(cls: Class<*>) {
+        startActivity(Intent(this, cls))
+    }
+
     private fun buildUi(): View {
         val c: Context = this
-        val root = LinearLayout(c)
-        root.orientation = LinearLayout.VERTICAL
-        val pad = Ui.dp(c, 20)
-        root.setPadding(pad, Ui.dp(c, 36), pad, Ui.dp(c, 40))
+        val root = Ui.column(c)
+        root.setPadding(Ui.dp(c, 20), Ui.dp(c, 36), Ui.dp(c, 20), Ui.dp(c, 40))
 
         root.addView(Ui.text(c, "PrayMate", 30f, Ui.GOLD, true))
         root.addView(Ui.text(c, "Draw near to God before you scroll.", 15f, Ui.MUTED))
@@ -73,18 +75,63 @@ class MainActivity : Activity() {
         root.addView(streakCard)
 
         // Today's verse
-        val v = Verses.today()
+        val v = Verses.today(c)
+        val key = "${v.book}:${v.chapter}:${v.first}"
         val verseCard = Ui.card(c)
         verseCard.addView(Ui.text(c, "Today's verse", 13f, Ui.MUTED))
         verseCard.addView(Ui.text(c, "“${v.text}”", 19f, Ui.TEXT, false, 8))
         verseCard.addView(Ui.text(c, "— ${v.ref}", 15f, Ui.GOLD, true, 8))
         verseCard.addView(Ui.text(c, "Prayer point", 13f, Ui.MUTED, false, 18))
         verseCard.addView(Ui.text(c, v.prayer, 16f, Ui.TEXT, false, 4))
-        verseCard.addView(Ui.button(c, "Amen — I've read it") {
-            Store.markRead(c)
+        if (!Store.readToday(c)) {
+            verseCard.addView(Ui.button(c, "Amen — I've read it") {
+                Store.recordPrayer(c)
+                setContentView(buildUi())
+            })
+        }
+        val actions = Ui.hrow(c)
+        val marked = Store.isBookmarked(c, key)
+        actions.addView(Ui.rowButton(c, "Share") {
+            Ui.share(c, "“${v.text}”\n— ${v.ref} (${Store.translation(c).uppercase()})")
+        })
+        actions.addView(Ui.rowButton(c, if (marked) "★ Saved" else "☆ Save") {
+            Store.toggleBookmark(c, key)
             setContentView(buildUi())
         })
+        actions.addView(Ui.rowButton(c, "Read chapter") {
+            startActivity(
+                Intent(c, BibleActivity::class.java)
+                    .putExtra("book", v.book).putExtra("chapter", v.chapter).putExtra("verse", v.first)
+            )
+        })
+        verseCard.addView(actions)
         root.addView(verseCard)
+
+        // Bible and tools
+        val tools = Ui.card(c)
+        tools.addView(Ui.text(c, "Bible and tools", 20f, Ui.GOLD, true))
+        val last = Store.lastPos(c)
+        if (last != null) {
+            tools.addView(Ui.button(c, "Continue: ${Bible.BOOKS[last.first]} ${last.second}") {
+                startActivity(
+                    Intent(c, BibleActivity::class.java)
+                        .putExtra("book", last.first).putExtra("chapter", last.second)
+                )
+            })
+        }
+        tools.addView(Ui.button(c, "📖 Read the Bible", last == null) { open(BibleActivity::class.java) })
+        tools.addView(Ui.button(c, "🔎 Search the Bible", false) {
+            startActivity(Intent(c, BibleActivity::class.java).putExtra("search", true))
+        })
+        val r1 = Ui.hrow(c)
+        r1.addView(Ui.rowButton(c, "Bookmarks") { open(BookmarksActivity::class.java) })
+        r1.addView(Ui.rowButton(c, "Journal") { open(JournalActivity::class.java) })
+        tools.addView(r1)
+        val r2 = Ui.hrow(c)
+        r2.addView(Ui.rowButton(c, "Progress") { open(StatsActivity::class.java) })
+        r2.addView(Ui.rowButton(c, "Settings") { open(SettingsActivity::class.java) })
+        tools.addView(r2)
+        root.addView(tools)
 
         // Prayer Guard
         val guard = Ui.card(c)
@@ -122,24 +169,20 @@ class MainActivity : Activity() {
             cb.setTextColor(Ui.TEXT)
             cb.buttonTintList = ColorStateList.valueOf(Ui.GOLD)
             cb.isChecked = pkg in chosen
-            cb.setOnCheckedChangeListener { _, on -> Store.setGuarded(c, pkg, on) }
+            cb.setOnCheckedChangeListener { btn, on ->
+                if (!on && Store.pin(c).isNotEmpty() && Store.guarded(c).contains(pkg)) {
+                    Ui.askPin(this, "Enter PIN to stop guarding $name",
+                        { Store.setGuarded(c, pkg, false) },
+                        { btn.isChecked = true })
+                } else {
+                    Store.setGuarded(c, pkg, on)
+                }
+            }
             guard.addView(cb)
         }
-
-        guard.addView(Ui.text(c, "After you pray, don't ask again for", 13f, Ui.MUTED, false, 14))
-        val group = RadioGroup(c)
-        group.orientation = RadioGroup.HORIZONTAL
-        for (m in listOf(5, 15, 30)) {
-            val rb = RadioButton(c)
-            rb.id = View.generateViewId()
-            rb.text = "$m min"
-            rb.setTextColor(Ui.TEXT)
-            rb.buttonTintList = ColorStateList.valueOf(Ui.GOLD)
-            rb.isChecked = Store.passMinutes(c) == m
-            rb.setOnClickListener { Store.setPassMinutes(c, m) }
-            group.addView(rb)
-        }
-        guard.addView(group)
+        guard.addView(
+            Ui.text(c, "Reading time, hours, PIN and more are in Settings.", 12f, Ui.MUTED, false, 12)
+        )
 
         val sw = Switch(c)
         sw.text = "Prayer Guard on"
@@ -160,6 +203,13 @@ class MainActivity : Activity() {
                     Store.setGuardOn(c, true)
                     startGuard()
                 }
+            } else if (Store.pin(c).isNotEmpty() && Store.guardOn(c)) {
+                Ui.askPin(this, "Enter PIN to turn the guard off",
+                    {
+                        Store.setGuardOn(c, false)
+                        stopGuard()
+                    },
+                    { btn.isChecked = true })
             } else {
                 Store.setGuardOn(c, false)
                 stopGuard()
@@ -179,9 +229,6 @@ class MainActivity : Activity() {
             )
         )
 
-        val scroll = ScrollView(c)
-        scroll.setBackgroundColor(Ui.BG)
-        scroll.addView(root)
-        return scroll
+        return Ui.page(c, root)
     }
 }
